@@ -111,6 +111,30 @@ export function lastWeight(logs, x, before) {
   return null;
 }
 
+// Evolución de kg por ejercicio hasta una fecha (incluida): { key, name, points: [{ date, kg }] } por ejercicio,
+// el que se registró más recientemente primero. kg = el mayor de las series hechas en esa sesión (sin series tildadas,
+// el mayor cargado). Agrupa por id del catálogo si lo hay, si no por nombre; los salteados no cuentan.
+export function weightHistory(logs, until) {
+  const by = new Map();
+  for (const k of Object.keys(logs).filter(k => k < until + '|~').sort()) {
+    const date = k.split('|')[0];
+    for (const ex of logs[k]?.ex ?? []) {
+      if (!ex || ex.skip || !ex.name) continue;
+      const sets = (ex.sets ?? []).filter(Boolean);
+      const done = sets.filter(s => s.done);
+      const kgs = (done.length ? done : sets).map(s => Number(s.kg)).filter(v => Number.isFinite(v) && v > 0);
+      if (!kgs.length) continue;
+      const key = ex.ex || norm(ex.name);
+      const h = by.get(key) ?? { key, name: ex.name, points: [] };
+      h.name = ex.name;
+      const kg = Math.max(...kgs), last = h.points.at(-1);
+      if (last?.date === date) last.kg = Math.max(last.kg, kg); else h.points.push({ date, kg });
+      by.set(key, h);
+    }
+  }
+  return [...by.values()].sort((a, b) => b.points.at(-1).date.localeCompare(a.points.at(-1).date) || a.name.localeCompare(b.name));
+}
+
 // Mayor dolor registrado "durante" en el día (partido, sesión o ejercicios de gym).
 function painDuring(day, logs) {
   const v = day.items.flatMap(i => {

@@ -213,3 +213,20 @@ test('crear rutina a mano: fechas, limpieza y combinación', () => {
   assert.deepEqual(P.validatePlan(fresh), []);
   assert.match(P.validatePlan({ ...fresh, source: 'otro' }).join(), /source/);
 });
+
+test('weightHistory: kg por sesión y ejercicio, el más reciente primero', () => {
+  const logs = {
+    '2026-11-30|gym-a': { ex: [
+      { name: 'Press de banco', sets: [{ done: true, kg: 40 }, { done: true, kg: 42.5 }, { kg: 50 }] },
+      { name: 'Entrada en calor', sets: [{ done: true }] },
+      { name: 'Hip thrust', skip: true, sets: [{ kg: 60 }] },
+    ] },
+    '2026-12-07|gym-b': { ex: [{ name: 'press de banco ', sets: [{ kg: 45 }] }] },
+    '2026-12-02|gym-c': { ex: [{ ex: 'rdl', name: 'Peso muerto rumano', sets: [{ done: true, kg: 50 }] }] },
+    '2026-12-20|gym-d': { ex: [{ name: 'Press de banco', sets: [{ done: true, kg: 60 }] }] },
+  };
+  const h = P.weightHistory(logs, '2026-12-10');
+  assert.deepEqual(h.map(x => x.name), ['press de banco ', 'Peso muerto rumano']);
+  assert.deepEqual(h[0].points, [{ date: '2026-11-30', kg: 42.5 }, { date: '2026-12-07', kg: 45 }]);
+  assert.equal(h[1].key, 'rdl');
+});

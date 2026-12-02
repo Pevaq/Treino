@@ -13,6 +13,11 @@
 - En trote y campo: si no completaste la sesión, tocá **No la terminé / me frené** y marcá hasta dónde llegaste.
 - **Ver video** muestra un video corto de cómo se hace, en lugar del texto; si no te sirve, **Otro video**.
 
+## Pesos
+- En cada ejercicio con peso, la app te propone el último kg que registraste de ese ejercicio. Si levantaste otro, cambialo en **Hice algo distinto → kg todas** (o serie por serie).
+- En **Análisis → Pesos** elegís un ejercicio y ves cómo fue subiendo el peso sesión a sesión (el mayor kg de cada sesión).
+- Para que el seguimiento sea continuo, el ejercicio tiene que llamarse igual en todas las semanas de la rutina.
+
 ## Rutinas
 - **Crear una rutina a mano:** en Rutina → Crear rutina. Elegís el día, agregás ejercicios del catálogo, que ya traen series y reps sugeridas, y ajustás lo que quieras. Con **Repetir** la copiás en los días y semanas que elijas.
 - **Usar una IA (ChatGPT, Gemini, Claude…):** en Rutina → Generar con IA, copiá el prompt, completá tus datos y pegalo en la IA. Devuelve un JSON: pegalo en **Cargar rutina**. La app lo valida antes de guardarlo.

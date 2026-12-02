@@ -163,6 +163,8 @@ function exerciseTarget(ex) {
   const sets = P.setsOf(ex);
   const same = !Array.isArray(ex.sets);
   const one = s => [s.reps != null && `${s.reps}`, s.time, s.weight != null && `${s.weight} kg`].filter(Boolean).join(' · ');
+  // Sin reps ni tiempo = bloque en vueltas (entrada en calor, zona media): el detalle va en notes.
+  if (same && sets[0].reps == null && !sets[0].time) return esc(`${sets.length} ${sets.length === 1 ? 'vuelta' : 'vueltas'}`);
   return [same ? `${sets.length} × ${one(sets[0])}` : sets.map(one).join(' / '), ex.per_side && 'por lado', ex.rest && `desc. ${ex.rest}`]
     .filter(Boolean).map(esc).join(' · ');
 }
@@ -200,16 +202,16 @@ function gymCard(item, log, date) {
 function sessionEx(ex, i, log, date) {
   const l = log?.ex?.[i], id = P.exId(catalog, ex), cat = catalog?.exercises?.[id];
   const last = P.lastWeight(logs, { ex: id, name: ex.name }, date);
-  const sets = P.setsOf(ex), timedOnly = sets.every(s => s.reps == null && s.time);
+  const sets = P.setsOf(ex), timedOnly = sets.every(s => s.reps == null);
   const kgShown = l?.sets?.find(s => s?.kg != null)?.kg ?? ex.weight ?? last;
   const how = [cat?.cue, ex.notes].filter(Boolean).map(esc).join(' ');
   const done = sets.filter((_, j) => l?.sets?.[j]?.done).length;
   const rows = sets.map((s, j) => {
-    const sl = l?.sets?.[j], timed = s.reps == null && s.time;
+    const sl = l?.sets?.[j], timed = s.reps == null;
     const reps = sl?.reps ?? (s.reps != null ? parseInt(s.reps) || null : null);
     return `<div class="set"><input type="checkbox" hidden data-p="ex.${i}.sets.${j}.done" ${sl?.done ? 'checked' : ''}>
       <span class="sn">Serie ${j + 1}</span>
-      ${timed ? `<span class="f">${esc(s.time)}</span>` : `<label class="f">${num(`ex.${i}.sets.${j}.reps`, reps, 'reps')}<small>reps</small></label>
+      ${timed ? `<span class="f">${esc(s.time ?? '')}</span>` : `<label class="f">${num(`ex.${i}.sets.${j}.reps`, reps, 'reps')}<small>reps</small></label>
       <label class="f">${num(`ex.${i}.sets.${j}.kg`, sl?.kg ?? s.weight ?? last, 'kg')}<small>kg</small></label>`}
     </div>`;
   }).join('');
@@ -248,7 +250,8 @@ function scoreboard(ex, sets, kg) {
     board = `<div class="perset" style="--n:${sets.length}">${sets.map((s, j) => `<div><span class="lbl">Serie ${j + 1}</span><b>${esc(what(s))}</b>${s.weight != null ? `<i>${esc(s.weight)} kg</i>` : ''}</div>`).join('')}</div>`;
   } else {
     const s = sets[0];
-    board = `<div class="board">${cell('Series', sets.length)}${s.reps != null ? cell('Reps', s.reps) : cell('Tiempo', s.time ?? '–')}${s.reps != null && kg != null ? cell('Kg', kg, 'k') : ''}</div>`;
+    board = s.reps == null && !s.time ? `<div class="board">${cell('Vueltas', sets.length)}</div>`
+      : `<div class="board">${cell('Series', sets.length)}${s.reps != null ? cell('Reps', s.reps) : cell('Tiempo', s.time ?? '–')}${s.reps != null && kg != null ? cell('Kg', kg, 'k') : ''}</div>`;
   }
   return board + (extra ? `<p class="rest">${extra}</p>` : '');
 }
@@ -698,7 +701,12 @@ async function renderAnalysis() {
   const pain = P.painSeries(plan, logs, t);
   const ad = P.adherence(plan, logs, t);
   const pct = r => Math.round(100 * r.done / r.planned);
+  const kg = P.weightHistory(logs, t);
   main.innerHTML = `
+    <section class="card"><header><h3>Pesos</h3></header>
+      ${kg.length ? `<label class="inline">Ejercicio <select id="kg-ex">${kg.map((h, i) => `<option value="${i}">${esc(h.name)}</option>`).join('')}</select></label>
+        <p class="target" id="kg-sum"></p><div class="chart"><canvas id="c-kg"></canvas></div>` : '<p>Todavía no hay pesos registrados.</p>'}
+    </section>
     <section class="card"><header><h3>Dolor</h3></header>
       <p class="target">▲ = día con impacto · punto rojo = hinchazón a la mañana · línea punteada = máximo permitido (${plan.rules?.max_pain ?? 3})</p>
       ${pain.length ? '<div class="chart"><canvas id="c-pain"></canvas></div>' : '<p>Todavía no hay datos.</p>'}
@@ -709,7 +717,7 @@ async function renderAnalysis() {
     <section class="card"><header><h3>Cumplimiento por etapa</h3></header>
       <table>${ad.stage.map(r => `<tr><td>${esc(r.key)}</td><td>${+r.done.toFixed(1)} / ${r.planned}</td><td><b>${pct(r)}%</b></td></tr>`).join('')}</table>
     </section>`;
-  if (!pain.length && !ad.week.length) return;
+  if (!pain.length && !ad.week.length && !kg.length) return;
   let Chart;
   try { ({ default: Chart } = await import('https://cdn.jsdelivr.net/npm/chart.js@4.4.4/auto/+esm')); }
   catch { return main.insertAdjacentHTML('afterbegin', '<p class="error">No se pudieron cargar los gráficos (sin conexión).</p>'); }
@@ -719,6 +727,28 @@ async function renderAnalysis() {
   Chart.defaults.color = fg;
   Chart.defaults.borderColor = css.getPropertyValue('--line').trim();
   const max = plan.rules?.max_pain ?? 3;
+  if (kg.length) {
+    // kg por sesión del ejercicio elegido; el resumen dice de cuánto a cuánto fue.
+    const sel = main.querySelector('#kg-ex'), sum = main.querySelector('#kg-sum');
+    const show = h => {
+      const a = h.points[0], b = h.points.at(-1);
+      sum.textContent = h.points.length > 1 ? `${a.kg} kg → ${b.kg} kg en ${h.points.length} sesiones` : `${b.kg} kg (1 sesión)`;
+    };
+    const chart = new Chart(main.querySelector('#c-kg'), {
+      type: 'line',
+      data: { labels: [], datasets: [{ label: 'kg', data: [], borderColor: tok('--accent'), backgroundColor: tok('--accent'), tension: 0.2 }] },
+      options: { maintainAspectRatio: false, scales: { y: { beginAtZero: false, ticks: { precision: 1 } } }, plugins: { legend: { display: false } } },
+    });
+    const pick = () => {
+      const h = kg[sel.value];
+      chart.data.labels = h.points.map(p => fmtDate(p.date, { day: 'numeric', month: 'numeric' }));
+      chart.data.datasets[0].data = h.points.map(p => p.kg);
+      chart.update();
+      show(h);
+    };
+    sel.addEventListener('change', pick);
+    pick();
+  }
   if (pain.length) new Chart(main.querySelector('#c-pain'), {
     type: 'line',
     data: {
